@@ -18,6 +18,7 @@ class ServerConfig:
     body_size: int = 32 * 1024
     chunk_size: int = 1024
     chunk_delay_seconds: float = 0.0
+    flaky_success_count: int = 3
 
 
 class ServerState:
@@ -44,6 +45,11 @@ class ServerState:
         with self._lock:
             self.active_requests -= 1
 
+    def path_request_count(self, path: str) -> int:
+        """Возвращает число уже начатых запросов к указанному пути."""
+        with self._lock:
+            return self.request_paths.count(path)
+
 
 class TestRequestHandler(BaseHTTPRequestHandler):
     """Обрабатывает тестовые маршруты с разным поведением ответа."""
@@ -66,6 +72,8 @@ class TestRequestHandler(BaseHTTPRequestHandler):
                 self._send_body()
             elif path == "/redirect":
                 self._send_redirect("/body")
+            elif path == "/flaky":
+                self._send_flaky()
             elif path == "/truncated":
                 self._send_truncated()
             else:
@@ -110,6 +118,17 @@ class TestRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
+
+    def _send_flaky(self) -> None:
+        """Отдаёт тело первые N запросов, затем отвечает 404."""
+        state = self.test_server.state
+        if (
+            state.path_request_count("/flaky")
+            <= self.test_server.config.flaky_success_count
+        ):
+            self._send_body()
+        else:
+            self._send_not_found()
 
     def _send_truncated(self) -> None:
         """Заявляет полный размер тела, но отправляет только его половину."""
