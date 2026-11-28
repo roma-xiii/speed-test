@@ -40,11 +40,12 @@ def build_progress_renderable(
     completed_results: Sequence[RequestResult],
     *,
     is_active: bool = True,
+    has_failed: bool = False,
 ) -> RenderableType:
     """Собирает отображение текущего запроса и таблицы завершённых."""
     parts: list[RenderableType] = []
     if progress is not None:
-        parts.extend(_build_current_request(progress, is_active))
+        parts.extend(_build_current_request(progress, is_active, has_failed))
     elif not completed_results:
         parts.append(Text("Preparing speed test...", style="dim"))
     completed_table = _build_completed_table(completed_results)
@@ -58,6 +59,7 @@ def build_progress_renderable(
 def _build_current_request(
     progress: RequestProgress,
     is_active: bool,
+    has_failed: bool,
 ) -> list[RenderableType]:
     """Строит строку текущего запроса с баром или индикатором загрузки."""
     header = Text()
@@ -79,6 +81,8 @@ def _build_current_request(
             percent = 100.0
         header.append(f"  {percent:.0f}%", style="bold")
         if not is_active:
+            if has_failed:
+                header.append("  failed", style="bold red")
             return [header]
         return [
             header,
@@ -89,9 +93,17 @@ def _build_current_request(
         ]
 
     if not is_active:
-        header.append("  done", style="green")
+        if has_failed:
+            header.append("  failed", style="bold red")
+        else:
+            header.append("  done", style="green")
         return [header]
-    return [header, Spinner("dots", text="downloading")]
+    status = (
+        "waiting for response"
+        if progress.downloaded_bytes == 0
+        else "downloading"
+    )
+    return [header, Spinner("dots", text=status)]
 
 
 def _build_completed_table(
@@ -124,6 +136,7 @@ class RichPresenter(DownloadObserver):
         self._progress_snapshot_at: float | None = None
         self._completed_results: list[RequestResult] = []
         self._is_active = False
+        self._has_failed = False
         self._live: Live | None = None
 
     @property
@@ -137,6 +150,21 @@ class RichPresenter(DownloadObserver):
             self._progress = progress
             self._progress_snapshot_at = time.perf_counter()
             self._is_active = True
+            self._has_failed = False
+            self._ensure_started_locked()
+
+    def on_request_started(self, request_number: int) -> None:
+        """Показывает запрос сразу, пока соединение ещё устанавливается."""
+        with self._lock:
+            self._progress = RequestProgress(
+                request_number=request_number,
+                downloaded_bytes=0,
+                expected_bytes=None,
+                elapsed_seconds=0.0,
+            )
+            self._progress_snapshot_at = time.perf_counter()
+            self._is_active = True
+            self._has_failed = False
             self._ensure_started_locked()
 
     def on_request_completed(self, result: RequestResult) -> None:
@@ -144,6 +172,7 @@ class RichPresenter(DownloadObserver):
         with self._lock:
             self._completed_results.append(result)
             self._is_active = False
+            self._has_failed = False
             self._ensure_started_locked()
 
     def __enter__(self) -> RichPresenter:
@@ -155,6 +184,10 @@ class RichPresenter(DownloadObserver):
         exc_value: BaseException | None,
         traceback: TracebackType | None,
     ) -> None:
+        if isinstance(exc_value, DownloadError):
+            with self._lock:
+                self._is_active = False
+                self._has_failed = True
         self._stop_live()
 
     def print_summary(self, result: SpeedTestResult) -> None:
@@ -174,6 +207,9 @@ class RichPresenter(DownloadObserver):
 
     def print_error(self, error: DownloadError) -> None:
         """Останавливает обновление и печатает причину ошибки."""
+        with self._lock:
+            self._is_active = False
+            self._has_failed = True
         self._stop_live()
         self._error_console.print(f"Error: {error}", style="bold red")
 
@@ -210,8 +246,10 @@ class RichPresenter(DownloadObserver):
                 )
             completed_results = tuple(self._completed_results)
             is_active = self._is_active
+            has_failed = self._has_failed
         return build_progress_renderable(
             progress,
             completed_results,
             is_active=is_active,
+            has_failed=has_failed,
         )

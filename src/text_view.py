@@ -13,6 +13,10 @@ class TextDownloadObserver(DownloadObserver):
     def __init__(self, stream: TextIO) -> None:
         self._stream = stream
 
+    def on_request_started(self, request_number: int) -> None:
+        """Не выводит отдельную строку в режиме обычного текста."""
+        return None
+
     def on_progress(self, progress: RequestProgress) -> None:
         """Не обновляет терминал: живой прогресс появится в отдельном представлении."""
         return None

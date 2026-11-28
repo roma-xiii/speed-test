@@ -14,6 +14,10 @@ class RecordingObserver:
         self.progress_list: list[RequestProgress] = []
         self.completed_list: list[RequestResult] = []
 
+    def on_request_started(self, request_number: int) -> None:
+        """Запоминает, что началась очередная загрузка."""
+        return None
+
     def on_progress(self, progress: RequestProgress) -> None:
         """Запоминает очередной снимок прогресса."""
         self.progress_list.append(progress)

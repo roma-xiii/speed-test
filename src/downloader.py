@@ -18,6 +18,10 @@ DEFAULT_TIMEOUT_SECONDS = 30.0
 class DownloadObserver(Protocol):
     """Интерфейс получателя прогресса и завершённых запросов."""
 
+    def on_request_started(self, request_number: int) -> None:
+        """Вызывается перед открытием одного из HTTP-запросов."""
+        ...
+
     def on_progress(self, progress: RequestProgress) -> None:
         """Вызывается после чтения очередной порции тела ответа."""
         ...
@@ -73,6 +77,9 @@ def measure_request(
     Следует редиректам, измеряет время от начала запроса до полного чтения
     тела, считает только байты конечного ответа и сообщает прогресс наблюдателю.
     """
+    if observer is not None:
+        observer.on_request_started(request_number)
+
     started_at = time.perf_counter()
     try:
         response = urlopen(url, timeout=timeout_seconds)
