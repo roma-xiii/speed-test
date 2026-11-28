@@ -86,43 +86,53 @@ def main(
     output_stream: TextIO | None = None,
     error_stream: TextIO | None = None,
 ) -> ExitCode:
-    """Запускает замер по аргументу или интерактивному вводу."""
-    arguments = list(sys.argv[1:] if argv is None else argv)
+    """Организует ввод URL, замер и вывод результата."""
+    arguments = sys.argv[1:] if argv is None else argv
     stdout = output_stream if output_stream is not None else sys.stdout
     stderr = error_stream if error_stream is not None else sys.stderr
 
-    if len(arguments) > 1:
-        print("Usage: speed_test.py [URL]", file=stderr)
+    url = _resolve_url(arguments, input_fn, stderr)
+    if url is None:
         return ExitCode.FAILURE
+
+    presenter = create_presenter(stdout, stderr)
+    return _run_speed_test(url, presenter)
+
+
+def _resolve_url(
+    arguments: Sequence[str],
+    input_fn: Callable[[str], str] | None,
+    error_stream: TextIO,
+) -> str | None:
+    """Получает и проверяет URL из аргумента, Make-окружения или ввода."""
+    if len(arguments) > 1:
+        print("Usage: speed_test.py [URL]", file=error_stream)
+        return None
 
     if arguments:
         try:
             url = normalize_url(arguments[0])
         except ValueError as error:
-            print(f"Invalid URL: {error}", file=stderr)
-            return ExitCode.FAILURE
-    else:
-        environment_url = ""
-        if os.environ.get(MAKE_RUN_ENVIRONMENT_VARIABLE) == "1":
-            environment_url = os.environ.get(URL_ENVIRONMENT_VARIABLE, "")
-        if environment_url:
-            try:
-                url = normalize_url(environment_url)
-            except ValueError as error:
-                print(f"Invalid URL: {error}", file=stderr)
-                return ExitCode.FAILURE
-        else:
-            read_input: Callable[[str], str]
-            if input_fn is not None:
-                read_input = input_fn
-            else:
-                read_input = input
-            prompted_url = prompt_for_url(read_input, stderr)
-            if prompted_url is None:
-                return ExitCode.FAILURE
-            url = prompted_url
+            print(f"Invalid URL: {error}", file=error_stream)
+            return None
+        return url
 
-    presenter = create_presenter(stdout, stderr)
+    environment_url = ""
+    if os.environ.get(MAKE_RUN_ENVIRONMENT_VARIABLE) == "1":
+        environment_url = os.environ.get(URL_ENVIRONMENT_VARIABLE, "")
+    if environment_url:
+        try:
+            return normalize_url(environment_url)
+        except ValueError as error:
+            print(f"Invalid URL: {error}", file=error_stream)
+            return None
+
+    read_input = input if input_fn is None else input_fn
+    return prompt_for_url(read_input, error_stream)
+
+
+def _run_speed_test(url: str, presenter: TextPresenter | RichPresenter) -> ExitCode:
+    """Выполняет замер и поручает интерфейсу показать итог или ошибку."""
     try:
         with presenter:
             result = run_speed_test(url, presenter.observer)
