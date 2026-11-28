@@ -3,6 +3,7 @@
 import http.client
 import socket
 import time
+from email.message import Message
 from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
@@ -36,74 +37,6 @@ class DownloadError(Exception):
         super().__init__(f"Request {request_number} failed: {reason}")
 
 
-def measure_request(
-    url: str,
-    request_number: int,
-    observer: DownloadObserver | None = None,
-    *,
-    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
-) -> RequestResult:
-    """Выполняет один GET-замер и возвращает результат загрузки.
-
-    Следует редиректам, измеряет время от начала запроса до полного чтения
-    тела, считает только байты конечного ответа и сообщает прогресс наблюдателю.
-    """
-    started_at = time.perf_counter()
-    downloaded_bytes = 0
-    expected_bytes: int | None = None
-
-    try:
-        with urlopen(url, timeout=timeout_seconds) as response:
-            expected_bytes = _get_expected_bytes(
-                response.headers.get("Content-Length")
-            )
-            while True:
-                chunk = response.read1(CHUNK_SIZE)
-                if not chunk:
-                    break
-                downloaded_bytes += len(chunk)
-                if observer is not None:
-                    observer.on_progress(
-                        RequestProgress(
-                            request_number=request_number,
-                            downloaded_bytes=downloaded_bytes,
-                            expected_bytes=expected_bytes,
-                            elapsed_seconds=time.perf_counter() - started_at,
-                        )
-                    )
-    except HTTPError as error:
-        raise DownloadError(
-            request_number,
-            f"HTTP {error.code} {error.reason}",
-        ) from error
-    except (
-        URLError,
-        TimeoutError,
-        OSError,
-        ValueError,
-        http.client.HTTPException,
-    ) as error:
-        raise DownloadError(request_number, _describe_error(error)) from error
-
-    duration_seconds = time.perf_counter() - started_at
-
-    if expected_bytes is not None and downloaded_bytes != expected_bytes:
-        raise DownloadError(
-            request_number,
-            "response body size differs from declared size: "
-            f"expected {expected_bytes} bytes, received {downloaded_bytes}",
-        )
-
-    result = RequestResult(
-        request_number=request_number,
-        downloaded_bytes=downloaded_bytes,
-        duration_seconds=duration_seconds,
-    )
-    if observer is not None:
-        observer.on_request_completed(result)
-    return result
-
-
 def run_speed_test(
     url: str,
     observer: DownloadObserver | None = None,
@@ -126,6 +59,115 @@ def run_speed_test(
             )
         )
     return SpeedTestResult(tuple(request_result_list))
+
+
+def measure_request(
+    url: str,
+    request_number: int,
+    observer: DownloadObserver | None = None,
+    *,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+) -> RequestResult:
+    """Выполняет один GET-замер и возвращает результат загрузки.
+
+    Следует редиректам, измеряет время от начала запроса до полного чтения
+    тела, считает только байты конечного ответа и сообщает прогресс наблюдателю.
+    """
+    started_at = time.perf_counter()
+    try:
+        response = urlopen(url, timeout=timeout_seconds)
+    except HTTPError as error:
+        raise DownloadError(
+            request_number,
+            f"HTTP {error.code} {error.reason}",
+        ) from error
+    except _DOWNLOAD_EXCEPTIONS as error:
+        raise DownloadError(request_number, _describe_error(error)) from error
+
+    with response:
+        downloaded_bytes = _read_response_body(
+            response,
+            request_number,
+            started_at,
+            observer,
+        )
+
+    duration_seconds = time.perf_counter() - started_at
+    result = RequestResult(
+        request_number=request_number,
+        downloaded_bytes=downloaded_bytes,
+        duration_seconds=duration_seconds,
+    )
+    if observer is not None:
+        observer.on_request_completed(result)
+    return result
+
+
+# Внутренняя реализация загрузки одного ответа.
+
+_DOWNLOAD_EXCEPTIONS = (
+    URLError,
+    TimeoutError,
+    OSError,
+    ValueError,
+    http.client.HTTPException,
+)
+
+
+class _ReadableHTTPResponse(Protocol):
+    """Минимальный интерфейс HTTP-ответа, нужный для чтения тела."""
+
+    headers: Message
+
+    def read1(self, size: int = -1) -> bytes:
+        """Читает не больше указанного числа байтов из тела ответа."""
+        ...
+
+
+def _read_response_body(
+    response: _ReadableHTTPResponse,
+    request_number: int,
+    started_at: float,
+    observer: DownloadObserver | None,
+) -> int:
+    """Читает тело порциями, сообщает прогресс и проверяет его размер."""
+    try:
+        expected_bytes = _get_expected_bytes(
+            response.headers.get("Content-Length")
+        )
+    except ValueError as error:
+        raise DownloadError(request_number, str(error)) from error
+
+    downloaded_bytes = 0
+    while True:
+        try:
+            chunk = response.read1(CHUNK_SIZE)
+        except _DOWNLOAD_EXCEPTIONS as error:
+            raise DownloadError(
+                request_number,
+                _describe_error(error),
+            ) from error
+        if not chunk:
+            break
+
+        downloaded_bytes += len(chunk)
+        if observer is not None:
+            observer.on_progress(
+                RequestProgress(
+                    request_number=request_number,
+                    downloaded_bytes=downloaded_bytes,
+                    expected_bytes=expected_bytes,
+                    elapsed_seconds=time.perf_counter() - started_at,
+                )
+            )
+
+    if expected_bytes is not None and downloaded_bytes != expected_bytes:
+        raise DownloadError(
+            request_number,
+            "response body size differs from declared size: "
+            f"expected {expected_bytes} bytes, received {downloaded_bytes}",
+        )
+    return downloaded_bytes
 
 
 def _get_expected_bytes(content_length: str | None) -> int | None:
