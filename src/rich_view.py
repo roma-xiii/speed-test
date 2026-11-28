@@ -6,6 +6,7 @@ import threading
 import time
 from collections.abc import Sequence
 from dataclasses import replace
+from enum import Enum, auto
 from types import TracebackType
 from typing import TextIO
 
@@ -20,6 +21,16 @@ from downloader import REQUEST_COUNT, DownloadError, DownloadObserver
 from models import RequestProgress, RequestResult, SpeedTestResult
 
 REFRESH_PER_SECOND = 10.0
+
+
+class _RequestState(Enum):
+    """Состояние запроса, которое показывается в терминале."""
+
+    IDLE = auto()
+    WAITING = auto()
+    DOWNLOADING = auto()
+    COMPLETED = auto()
+    FAILED = auto()
 
 
 def format_bytes(byte_count: int) -> str:
@@ -39,13 +50,12 @@ def build_progress_renderable(
     progress: RequestProgress | None,
     completed_results: Sequence[RequestResult],
     *,
-    is_active: bool = True,
-    has_failed: bool = False,
+    request_state: _RequestState = _RequestState.DOWNLOADING,
 ) -> RenderableType:
     """Собирает отображение текущего запроса и таблицы завершённых."""
     parts: list[RenderableType] = []
     if progress is not None:
-        parts.extend(_build_current_request(progress, is_active, has_failed))
+        parts.extend(_build_current_request(progress, request_state))
     elif not completed_results:
         parts.append(Text("Preparing speed test...", style="dim"))
     completed_table = _build_completed_table(completed_results)
@@ -58,8 +68,7 @@ def build_progress_renderable(
 
 def _build_current_request(
     progress: RequestProgress,
-    is_active: bool,
-    has_failed: bool,
+    request_state: _RequestState,
 ) -> list[RenderableType]:
     """Строит строку текущего запроса с баром или индикатором загрузки."""
     header = Text()
@@ -80,27 +89,28 @@ def _build_current_request(
         else:
             percent = 100.0
         header.append(f"  {percent:.0f}%", style="bold")
-        if not is_active:
-            if has_failed:
-                header.append("  failed", style="bold red")
-            return [header]
-        return [
-            header,
-            ProgressBar(
-                total=float(expected_bytes),
-                completed=float(progress.downloaded_bytes),
-            ),
-        ]
-
-    if not is_active:
-        if has_failed:
+        if request_state is _RequestState.FAILED:
             header.append("  failed", style="bold red")
-        else:
-            header.append("  done", style="green")
+            return [header]
+        if request_state in (_RequestState.WAITING, _RequestState.DOWNLOADING):
+            return [
+                header,
+                ProgressBar(
+                    total=float(expected_bytes),
+                    completed=float(progress.downloaded_bytes),
+                ),
+            ]
+        return [header]
+
+    if request_state is _RequestState.FAILED:
+        header.append("  failed", style="bold red")
+        return [header]
+    if request_state is _RequestState.COMPLETED:
+        header.append("  done", style="green")
         return [header]
     status = (
         "waiting for response"
-        if progress.downloaded_bytes == 0
+        if request_state is _RequestState.WAITING
         else "downloading"
     )
     return [header, Spinner("dots", text=status)]
@@ -135,8 +145,7 @@ class RichPresenter(DownloadObserver):
         self._progress: RequestProgress | None = None
         self._progress_snapshot_at: float | None = None
         self._completed_results: list[RequestResult] = []
-        self._is_active = False
-        self._has_failed = False
+        self._request_state = _RequestState.IDLE
         self._live: Live | None = None
 
     @property
@@ -149,8 +158,7 @@ class RichPresenter(DownloadObserver):
         with self._lock:
             self._progress = progress
             self._progress_snapshot_at = time.perf_counter()
-            self._is_active = True
-            self._has_failed = False
+            self._request_state = _RequestState.DOWNLOADING
             self._ensure_started_locked()
 
     def on_request_started(self, request_number: int) -> None:
@@ -163,16 +171,14 @@ class RichPresenter(DownloadObserver):
                 elapsed_seconds=0.0,
             )
             self._progress_snapshot_at = time.perf_counter()
-            self._is_active = True
-            self._has_failed = False
+            self._request_state = _RequestState.WAITING
             self._ensure_started_locked()
 
     def on_request_completed(self, result: RequestResult) -> None:
         """Добавляет завершённый запрос в таблицу."""
         with self._lock:
             self._completed_results.append(result)
-            self._is_active = False
-            self._has_failed = False
+            self._request_state = _RequestState.COMPLETED
             self._ensure_started_locked()
 
     def __enter__(self) -> RichPresenter:
@@ -186,8 +192,7 @@ class RichPresenter(DownloadObserver):
     ) -> None:
         if isinstance(exc_value, DownloadError):
             with self._lock:
-                self._is_active = False
-                self._has_failed = True
+                self._request_state = _RequestState.FAILED
         self._stop_live()
 
     def print_summary(self, result: SpeedTestResult) -> None:
@@ -208,8 +213,7 @@ class RichPresenter(DownloadObserver):
     def print_error(self, error: DownloadError) -> None:
         """Останавливает обновление и печатает причину ошибки."""
         with self._lock:
-            self._is_active = False
-            self._has_failed = True
+            self._request_state = _RequestState.FAILED
         self._stop_live()
         self._error_console.print(f"Error: {error}", style="bold red")
 
@@ -245,11 +249,9 @@ class RichPresenter(DownloadObserver):
                     elapsed_seconds=elapsed_seconds,
                 )
             completed_results = tuple(self._completed_results)
-            is_active = self._is_active
-            has_failed = self._has_failed
+            request_state = self._request_state
         return build_progress_renderable(
             progress,
             completed_results,
-            is_active=is_active,
-            has_failed=has_failed,
+            request_state=request_state,
         )
