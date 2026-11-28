@@ -1,5 +1,6 @@
 """Текстовый вывод результатов замера без перерисовки терминала."""
 
+from types import TracebackType
 from typing import TextIO
 
 from downloader import DownloadError, DownloadObserver
@@ -36,3 +37,31 @@ def print_summary(result: SpeedTestResult, stream: TextIO) -> None:
 def print_error(error: DownloadError, stream: TextIO) -> None:
     """Печатает номер неудачного запроса и причину ошибки."""
     print(f"Error: {error}", file=stream)
+
+
+class TextPresenter:
+    """Обычный текстовый вывод без перерисовки (для не-TTY)."""
+
+    def __init__(self, output_stream: TextIO, error_stream: TextIO) -> None:
+        self._output_stream = output_stream
+        self._error_stream = error_stream
+        self.observer: DownloadObserver = TextDownloadObserver(output_stream)
+
+    def __enter__(self) -> "TextPresenter":
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_value: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        return None
+
+    def print_summary(self, result: SpeedTestResult) -> None:
+        """Печатает итоговые метрики."""
+        print_summary(result, self._output_stream)
+
+    def print_error(self, error: DownloadError) -> None:
+        """Печатает номер запроса и причину ошибки."""
+        print_error(error, self._error_stream)

@@ -129,6 +129,36 @@ class DownloaderTest(unittest.TestCase):
             )
         )
 
+    def test_unknown_size_reports_none_expected_bytes(self) -> None:
+        """Проверяет прогресс при ответе без заявленного Content-Length."""
+        config = ServerConfig(
+            body_size=4 * 1024,
+            chunk_size=512,
+            chunk_delay_seconds=0.002,
+        )
+        observer = RecordingObserver()
+
+        with run_test_server(config) as server:
+            result = measure_request(
+                f"{server.base_url}/unknown",
+                1,
+                observer,
+            )
+
+        self.assertEqual(result.downloaded_bytes, config.body_size)
+        self.assertGreaterEqual(len(observer.progress_list), 2)
+        self.assertTrue(
+            all(
+                progress.expected_bytes is None
+                for progress in observer.progress_list
+            )
+        )
+        downloaded_bytes_list = [
+            progress.downloaded_bytes for progress in observer.progress_list
+        ]
+        self.assertEqual(downloaded_bytes_list, sorted(downloaded_bytes_list))
+        self.assertEqual(downloaded_bytes_list[-1], config.body_size)
+
 
 if __name__ == "__main__":
     unittest.main()

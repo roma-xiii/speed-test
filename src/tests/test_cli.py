@@ -110,6 +110,21 @@ class CliTest(unittest.TestCase):
         self.assertEqual(stdout, "")
         self.assertIn("Input cancelled", stderr)
 
+    def test_unknown_size_completes_with_summary(self) -> None:
+        """Проверяет завершение при ответе без заявленного Content-Length."""
+        config = ServerConfig(body_size=2048, chunk_size=512)
+
+        with run_test_server(config) as server:
+            exit_code, stdout, stderr = run_cli(
+                [f"{server.base_url}/unknown"]
+            )
+
+        self.assertEqual(exit_code, ExitCode.SUCCESS)
+        self.assertEqual(stderr, "")
+        self.assertIn(f"Total volume: {config.body_size * 10} bytes", stdout)
+        self.assertEqual(stdout.count("Request "), 10)
+        self.assertEqual(server.state.request_paths, ["/unknown"] * 10)
+
     def test_http_404_exits_with_failure(self) -> None:
         """Проверяет код 1 и причину при ответе HTTP 404."""
         with run_test_server() as server:

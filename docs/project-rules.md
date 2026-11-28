@@ -15,7 +15,7 @@
 
 ## Проверки
 
-- Строгая проверка типов — `cd src && python -m mypy --strict speed_test.py text_view.py downloader.py models.py tests`.
+- Строгая проверка типов — `cd src && python -m mypy --strict speed_test.py text_view.py rich_view.py downloader.py models.py tests`.
 - Автоматические проверки используют `unittest`. Запуск — `python -m unittest discover -s src -t src`. Сетевые сценарии проверяются на локальном HTTP-сервере.
 - `make install` готовит окружение для запуска, `make run` подготавливает его при необходимости и запускает программу, `make check` готовит dev-зависимости и запускает проверку типов и тесты.
 - Один Makefile поддерживает macOS, Linux и Windows с GNU Make. Python вызывается напрямую из `.venv`. Для систем без make используются команды из README.

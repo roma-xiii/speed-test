@@ -70,6 +70,8 @@ class TestRequestHandler(BaseHTTPRequestHandler):
         try:
             if path == "/body":
                 self._send_body()
+            elif path == "/unknown":
+                self._send_unknown_length_body()
             elif path == "/redirect":
                 self._send_redirect("/body")
             elif path == "/flaky":
@@ -92,7 +94,19 @@ class TestRequestHandler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/octet-stream")
         self.send_header("Content-Length", str(config.body_size))
         self.end_headers()
+        self._write_body()
 
+    def _send_unknown_length_body(self) -> None:
+        """Отправляет тело без Content-Length, закрывая соединение после."""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.end_headers()
+        self._write_body()
+        self.close_connection = True
+
+    def _write_body(self) -> None:
+        """Пишет тело порциями с заданной паузой."""
+        config = self.test_server.config
         remaining_bytes = config.body_size
         chunk_size = max(1, config.chunk_size)
         while remaining_bytes > 0:

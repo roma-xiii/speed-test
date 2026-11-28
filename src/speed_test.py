@@ -1,5 +1,6 @@
 """Точка входа консольной утилиты замера скорости скачивания."""
 
+import os
 import sys
 from collections.abc import Callable, Sequence
 from enum import IntEnum
@@ -7,7 +8,8 @@ from typing import TextIO
 from urllib.parse import urlsplit
 
 from downloader import DownloadError, run_speed_test
-from text_view import TextDownloadObserver, print_error, print_summary
+from rich_view import RichPresenter
+from text_view import TextPresenter
 
 PROMPT = "Enter URL: "
 
@@ -54,6 +56,23 @@ def prompt_for_url(
             print(f"Invalid URL: {error}", file=error_stream)
 
 
+def create_presenter(
+    output_stream: TextIO,
+    error_stream: TextIO,
+) -> TextPresenter | RichPresenter:
+    """Выбирает Rich-интерфейс для TTY, иначе обычный текст."""
+    if _supports_live_display(output_stream):
+        return RichPresenter(output_stream, error_stream)
+    return TextPresenter(output_stream, error_stream)
+
+
+def _supports_live_display(stream: TextIO) -> bool:
+    """Проверяет, можно ли рисовать живой интерфейс в потоке."""
+    if os.environ.get("TERM") == "dumb":
+        return False
+    return stream.isatty()
+
+
 def main(
     argv: Sequence[str] | None = None,
     *,
@@ -87,14 +106,15 @@ def main(
             return ExitCode.FAILURE
         url = prompted_url
 
-    observer = TextDownloadObserver(stdout)
+    presenter = create_presenter(stdout, stderr)
     try:
-        result = run_speed_test(url, observer)
+        with presenter:
+            result = run_speed_test(url, presenter.observer)
     except DownloadError as error:
-        print_error(error, stderr)
+        presenter.print_error(error)
         return ExitCode.FAILURE
 
-    print_summary(result, stdout)
+    presenter.print_summary(result)
     return ExitCode.SUCCESS
 
 
