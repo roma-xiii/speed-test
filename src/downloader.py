@@ -84,9 +84,11 @@ def measure_request(
     try:
         response = urlopen(url, timeout=timeout_seconds)
     except HTTPError as error:
+        reason = f"HTTP {error.code} {error.reason}"
+        error.close()
         raise DownloadError(
             request_number,
-            f"HTTP {error.code} {error.reason}",
+            reason,
         ) from error
     except _DOWNLOAD_EXCEPTIONS as error:
         raise DownloadError(request_number, _describe_error(error)) from error
