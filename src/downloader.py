@@ -75,15 +75,21 @@ def measure_request(
             request_number,
             f"HTTP {error.code} {error.reason}",
         ) from error
-    except (URLError, TimeoutError, OSError, http.client.HTTPException) as error:
+    except (
+        URLError,
+        TimeoutError,
+        OSError,
+        ValueError,
+        http.client.HTTPException,
+    ) as error:
         raise DownloadError(request_number, _describe_error(error)) from error
 
     duration_seconds = time.perf_counter() - started_at
 
-    if expected_bytes is not None and downloaded_bytes < expected_bytes:
+    if expected_bytes is not None and downloaded_bytes != expected_bytes:
         raise DownloadError(
             request_number,
-            "response body ended before declared size: "
+            "response body size differs from declared size: "
             f"expected {expected_bytes} bytes, received {downloaded_bytes}",
         )
 
@@ -122,15 +128,15 @@ def run_speed_test(
 
 
 def _get_expected_bytes(content_length: str | None) -> int | None:
-    """Извлекает ожидаемый размер тела из заголовка Content-Length."""
+    """Извлекает размер тела; отклоняет некорректный Content-Length."""
     if content_length is None:
         return None
     try:
         expected_bytes = int(content_length)
-    except ValueError:
-        return None
+    except ValueError as error:
+        raise ValueError("invalid Content-Length header") from error
     if expected_bytes < 0:
-        return None
+        raise ValueError("invalid negative Content-Length header")
     return expected_bytes
 
 

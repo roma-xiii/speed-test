@@ -36,6 +36,10 @@ def normalize_url(raw_value: str) -> str:
         raise ValueError("URL must start with http:// or https://")
     if parsed.hostname is None:
         raise ValueError("URL must contain a host name")
+    try:
+        parsed.port
+    except ValueError as error:
+        raise ValueError(f"URL has an invalid port: {error}") from error
     return value
 
 
