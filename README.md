@@ -31,12 +31,12 @@ python3 -m venv .venv
 
 ```sh
 # Запуск
-.venv/bin/python speed_test.py
+.venv/bin/python src/speed_test.py
 ```
 
 ```sh
 # Запуск с передачей ссылки в качестве аргумента
-.venv/bin/python speed_test.py "https://example.com/file.zip"
+.venv/bin/python src/speed_test.py "https://example.com/file.zip"
 ```
 
 ### Без make на Windows
@@ -49,8 +49,8 @@ py -3 -m venv .venv
 ```
 
 ```powershell
-.\.venv\Scripts\python.exe speed_test.py
-.\.venv\Scripts\python.exe "https://example.com/file.zip"
+.\.venv\Scripts\python.exe src\speed_test.py
+.\.venv\Scripts\python.exe src\speed_test.py "https://example.com/file.zip"
 ```
 
 ## Метрики
