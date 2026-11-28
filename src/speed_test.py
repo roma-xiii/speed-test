@@ -12,6 +12,8 @@ from rich_view import RichPresenter
 from text_view import TextPresenter
 
 PROMPT = "Enter URL: "
+URL_ENVIRONMENT_VARIABLE = "SPEED_TEST_URL"
+MAKE_RUN_ENVIRONMENT_VARIABLE = "SPEED_TEST_MAKE_RUN"
 
 
 class ExitCode(IntEnum):
@@ -100,15 +102,25 @@ def main(
             print(f"Invalid URL: {error}", file=stderr)
             return ExitCode.FAILURE
     else:
-        read_input: Callable[[str], str]
-        if input_fn is not None:
-            read_input = input_fn
+        environment_url = ""
+        if os.environ.get(MAKE_RUN_ENVIRONMENT_VARIABLE) == "1":
+            environment_url = os.environ.get(URL_ENVIRONMENT_VARIABLE, "")
+        if environment_url:
+            try:
+                url = normalize_url(environment_url)
+            except ValueError as error:
+                print(f"Invalid URL: {error}", file=stderr)
+                return ExitCode.FAILURE
         else:
-            read_input = input
-        prompted_url = prompt_for_url(read_input, stderr)
-        if prompted_url is None:
-            return ExitCode.FAILURE
-        url = prompted_url
+            read_input: Callable[[str], str]
+            if input_fn is not None:
+                read_input = input_fn
+            else:
+                read_input = input
+            prompted_url = prompt_for_url(read_input, stderr)
+            if prompted_url is None:
+                return ExitCode.FAILURE
+            url = prompted_url
 
     presenter = create_presenter(stdout, stderr)
     try:

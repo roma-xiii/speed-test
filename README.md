@@ -16,7 +16,15 @@ make run
 make run URL="https://example.com/file.zip"
 ```
 
+Ссылку с параметрами запроса, содержащими `&`, заключайте в кавычки:
+
+```sh
+make run URL="https://example.com/file.zip?token=abc&part=1"
+```
+
 При первом запуске команда создаёт `.venv` и устанавливает зависимости из `requirements.txt`. Без URL скрипт предложит ввести ссылку.
+
+Если файл зависимостей изменился, следующий запуск `make install` или `make run` обновит окружение. `make check` устанавливает dev-зависимости, запускает строгую проверку типов и тесты.
 
 ### Без make на macOS или Linux
 ```sh
@@ -52,6 +60,8 @@ py -3 -m venv .venv
 .\.venv\Scripts\python.exe src\speed_test.py
 .\.venv\Scripts\python.exe src\speed_test.py "https://example.com/file.zip"
 ```
+
+В прямом запуске URL передаётся позиционным аргументом. Make-команды проверялись на macOS; проверка на Linux и Windows зависит от наличия этих систем в окружении.
 
 ## Метрики
 

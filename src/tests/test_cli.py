@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import io
+import os
 import unittest
 from collections.abc import Callable
+from unittest.mock import patch
 
 from speed_test import ExitCode, main
 from tests.test_http_server import ServerConfig, run_test_server
@@ -108,6 +110,18 @@ class CliTest(unittest.TestCase):
 
         self.assertEqual(exit_code, ExitCode.FAILURE)
         self.assertEqual(stdout, "")
+        self.assertIn("Input cancelled", stderr)
+
+    def test_environment_url_is_used_only_for_make_invocation(self) -> None:
+        """Direct invocation prompts even if Make's private URL env is set."""
+        with patch.dict(
+            os.environ,
+            {"SPEED_TEST_URL": "not-a-url"},
+            clear=True,
+        ):
+            exit_code, _, stderr = run_cli([], input_fn=ScriptedInput([]))
+
+        self.assertEqual(exit_code, ExitCode.FAILURE)
         self.assertIn("Input cancelled", stderr)
 
     def test_unknown_size_completes_with_summary(self) -> None:
