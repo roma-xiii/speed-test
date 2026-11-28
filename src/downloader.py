@@ -1,6 +1,7 @@
 """Последовательная HTTP(S)-загрузка и расчёт результатов замера."""
 
 import http.client
+import socket
 import time
 from typing import Protocol
 from urllib.error import HTTPError, URLError
@@ -145,6 +146,8 @@ def _describe_error(error: BaseException) -> str:
     if isinstance(error, http.client.IncompleteRead):
         return "response body ended before declared size"
     if isinstance(error, URLError):
+        if isinstance(error.reason, socket.gaierror):
+            return "could not resolve the server name (DNS lookup failed)"
         return str(error.reason)
     message = str(error)
     return message if message else type(error).__name__
